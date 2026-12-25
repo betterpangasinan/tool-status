@@ -1,0 +1,24 @@
+{
+  "name": "civictools-scanner",
+  "version": "1.0.0",
+  "description": "Automated health and functional scanner for tools listed on https://civictech.ph/civictools",
+  "type": "module",
+  "bin": {
+    "civictools-scan": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "build:pages": "node --experimental-strip-types src/buildPages.ts",
+    "typecheck": "tsc --noEmit",
+    "scan": "node --experimental-strip-types src/cli.ts",
+    "serve": "node --experimental-strip-types src/server.ts",
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "playwright": "^1.52.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.0"
+  }
+}

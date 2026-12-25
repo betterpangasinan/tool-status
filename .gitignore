@@ -1,0 +1,7 @@
+node_modules/
+dist/
+dist-pages/
+reports/
+reports-smoke/
+.DS_Store
+*.log
