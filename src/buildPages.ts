@@ -5,6 +5,7 @@ const REPORTS_DIR = path.resolve(process.cwd(), 'reports');
 const PAGES_DIR = path.resolve(process.cwd(), 'dist-pages');
 
 const REDIRECTS = `/overview    /index.html   200
+/history     /index.html   200
 /projects    /index.html   200
 /betterlgu   /index.html   200
 /api         /index.html   200

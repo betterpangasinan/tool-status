@@ -411,6 +411,14 @@ export function formatHtmlReport(report: ScanReport): string {
         <div id="overview-body"></div>
       </section>
 
+      <section id="history-view" class="section" style="display:none;" aria-labelledby="history-heading">
+        <div class="section-header">
+          <h2 id="history-heading">Historical Uptime &amp; Scan Trends</h2>
+          <span class="meta" id="history-meta">Rolling 30-day history</span>
+        </div>
+        <div id="history-body"></div>
+      </section>
+
       <section id="directory-view" class="section" style="display:none;" aria-labelledby="results-heading">
         <div class="section-header">
           <h2 id="results-heading">Directory Verification Results</h2>
@@ -492,6 +500,7 @@ function getEntryCategory(r) {
 
 function routeFromPathname(pathname) {
   const p = String(pathname || '/').replace(/\\/+$/, '') || '/';
+  if (p === '/history') return 'history';
   if (p === '/projects') return 'projects';
   if (p === '/betterlgu') return 'betterlgu';
   if (p === '/api') return 'api';
@@ -546,6 +555,7 @@ function renderSubnav() {
   for (const r of REPORT.results) counts[getEntryCategory(r)]++;
   const items = [
     ['overview', '/overview', 'Overview', null],
+    ['history', '/history', 'History', null],
     ['projects', '/projects', 'Projects', counts.projects],
     ['betterlgu', '/betterlgu', 'BetterLGU', counts.betterlgu],
     ['api', '/api', 'API', counts.api],
@@ -743,17 +753,135 @@ function syncViewToggleButtons() {
   document.getElementById('view-grid').classList.toggle('active', viewMode === 'grid');
 }
 
+let cachedHistory = null;
+
+async function renderHistory() {
+  const body = document.getElementById('history-body');
+  if (!cachedHistory) {
+    body.innerHTML = '<div class="empty-state"><p style="margin:0;font-size:14px;">Loading historical snapshots...</p></div>';
+    try {
+      const res = await fetch('/history.json');
+      if (res.ok) cachedHistory = await res.json();
+    } catch {}
+    if (!cachedHistory) {
+      cachedHistory = { version: 1, retentionDays: 30, snapshots: [] };
+    }
+  }
+
+  const snaps = Array.isArray(cachedHistory.snapshots) ? cachedHistory.snapshots : [];
+  const metaEl = document.getElementById('history-meta');
+  metaEl.textContent = snaps.length + ' snapshot(s) · ' + (cachedHistory.retentionDays || 30) + '-day retention';
+
+  if (snaps.length === 0) {
+    body.innerHTML = '<div class="empty-state"><p style="font-family:var(--font-serif-ed);font-size:20px;font-weight:600;margin:0 0 8px;">No historical snapshots yet</p><p style="margin:0;font-size:14px;">Snapshots are recorded automatically on every 2-hour scan and manual refresh.</p></div>';
+    return;
+  }
+
+  const latest = snaps[snaps.length - 1];
+  const latestChecked = Math.max(1, (latest.summary.scanned || 0) - (latest.summary.missingUrl || 0));
+  const latestPct = Math.round(((latest.summary.healthy || 0) / latestChecked) * 100);
+
+  let transitions = 0;
+  for (let i = 1; i < snaps.length; i++) {
+    const prevTools = snaps[i - 1].tools || {};
+    const curTools = snaps[i].tools || {};
+    for (const slug of Object.keys(curTools)) {
+      if (prevTools[slug] && prevTools[slug].s !== curTools[slug].s) transitions++;
+    }
+  }
+
+  // Per-tool 30-day rollup
+  const toolAgg = {};
+  const titleBySlug = {};
+  for (const r of REPORT.results) titleBySlug[r.slug] = r.title;
+  for (const snap of snaps) {
+    const tools = snap.tools || {};
+    for (const [slug, info] of Object.entries(tools)) {
+      if (!toolAgg[slug]) toolAgg[slug] = { slug, checks: 0, nonMissing: 0, healthy: 0, msSum: 0, msCount: 0, latest: info.s };
+      const a = toolAgg[slug];
+      a.checks++;
+      a.latest = info.s;
+      if (info.s !== 'missing_url') {
+        a.nonMissing++;
+        if (info.s === 'healthy') a.healthy++;
+      }
+      if (typeof info.ms === 'number' && info.ms > 0) {
+        a.msSum += info.ms;
+        a.msCount++;
+      }
+    }
+  }
+
+  const rollupRows = Object.values(toolAgg)
+    .filter(a => a.nonMissing > 0)
+    .map(a => ({
+      ...a,
+      title: titleBySlug[a.slug] || a.slug,
+      uptime: Math.round((a.healthy / a.nonMissing) * 100),
+      avgMs: a.msCount ? Math.round(a.msSum / a.msCount) : null,
+    }))
+    .sort((a, b) => a.uptime - b.uptime || (b.avgMs || 0) - (a.avgMs || 0));
+
+  const recentSnaps = [...snaps].reverse().slice(0, 30);
+
+  body.innerHTML =
+    '<dl class="perf-dl" style="border-bottom:1px solid var(--ed-ink);margin-bottom:24px;">' +
+      '<div class="perf-cell"><dt>Snapshots</dt><dd>' + snaps.length + '</dd></div>' +
+      '<div class="perf-cell"><dt>Retention</dt><dd>' + (cachedHistory.retentionDays || 30) + 'd</dd></div>' +
+      '<div class="perf-cell"><dt>Latest Healthy</dt><dd>' + latestPct + '%</dd></div>' +
+      '<div class="perf-cell"><dt>Status Flips</dt><dd>' + transitions + '</dd></div>' +
+    '</dl>' +
+    '<div class="section">' +
+      '<div class="section-header"><h2>Recent Scan Snapshots</h2><span class="meta">Newest first (up to 30 runs)</span></div>' +
+      '<div class="table-wrap"><table><thead><tr><th>Timestamp (UTC)</th><th>Scanned</th><th>Healthy</th><th>Degraded</th><th>Broken</th><th>Blocked</th><th>Healthy Rate</th></tr></thead><tbody>' +
+      recentSnaps.map(sp => {
+        const chk = Math.max(1, (sp.summary.scanned || 0) - (sp.summary.missingUrl || 0));
+        const pct = Math.round(((sp.summary.healthy || 0) / chk) * 100);
+        return '<tr>' +
+          '<td class="mono-cell">' + esc(sp.t) + '</td>' +
+          '<td class="mono-cell">' + esc(sp.summary.scanned) + '</td>' +
+          '<td class="mono-cell">' + esc(sp.summary.healthy) + '</td>' +
+          '<td class="mono-cell">' + esc(sp.summary.degraded) + '</td>' +
+          '<td class="mono-cell" style="color:var(--ed-red-ink);font-weight:600;">' + esc(sp.summary.broken) + '</td>' +
+          '<td class="mono-cell">' + esc(sp.summary.blocked) + '</td>' +
+          '<td class="mono-cell">' + pct + '%</td>' +
+        '</tr>';
+      }).join('') +
+      '</tbody></table></div>' +
+    '</div>' +
+    '<div class="section">' +
+      '<div class="section-header"><h2>30-Day Tool Uptime &amp; Avg Latency</h2><span class="meta">Sorted by lowest uptime first (' + rollupRows.length + ' checked tools)</span></div>' +
+      '<div class="table-wrap"><table><thead><tr><th>Latest</th><th>Tool / Organization</th><th>Uptime %</th><th>Healthy / Checks</th><th>Avg Latency</th></tr></thead><tbody>' +
+      rollupRows.slice(0, 100).map(a => '<tr>' +
+        '<td><span class="flag flag-' + esc(a.latest) + '">' + esc(a.latest.replace('_', ' ')) + '</span></td>' +
+        '<td class="cell-tool"><span class="tool-title">' + esc(a.title) + '</span><span class="tool-slug">' + esc(a.slug) + '</span></td>' +
+        '<td class="mono-cell" style="' + (a.uptime < 100 ? 'color:var(--ed-red-ink);font-weight:600;' : '') + '">' + a.uptime + '%</td>' +
+        '<td class="mono-cell">' + a.healthy + ' / ' + a.nonMissing + '</td>' +
+        '<td class="mono-cell">' + (a.avgMs !== null ? a.avgMs + 'ms' : '—') + '</td>' +
+      '</tr>').join('') +
+      '</tbody></table></div>' +
+    '</div>';
+}
+
 function renderApp() {
   renderSubnav();
   syncViewToggleButtons();
   const ovEl = document.getElementById('overview-view');
+  const histEl = document.getElementById('history-view');
   const dirEl = document.getElementById('directory-view');
   if (activeRoute === 'overview') {
     ovEl.style.display = 'block';
+    histEl.style.display = 'none';
     dirEl.style.display = 'none';
     renderOverview();
+  } else if (activeRoute === 'history') {
+    ovEl.style.display = 'none';
+    histEl.style.display = 'block';
+    dirEl.style.display = 'none';
+    void renderHistory();
   } else {
     ovEl.style.display = 'none';
+    histEl.style.display = 'none';
     dirEl.style.display = 'block';
     const names = { projects: 'Projects', betterlgu: 'BetterLGU', api: 'API', cso: 'CSOs' };
     document.getElementById('results-heading').textContent = (names[activeRoute] || 'Directory') + ' Verification Results';

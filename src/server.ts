@@ -77,6 +77,7 @@ const PAGE_ROUTES = new Set([
   '/',
   '/index.html',
   '/overview',
+  '/history',
   '/projects',
   '/betterlgu',
   '/api',
@@ -109,6 +110,18 @@ const server = createServer(async (req, res) => {
     } catch {
       res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ ok: false, error: 'No report generated yet' }));
+    }
+    return;
+  }
+
+  if (req.method === 'GET' && url === '/history.json') {
+    try {
+      const json = await readFile(path.join(OUT_DIR, 'history.json'), 'utf8');
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(json);
+    } catch {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ version: 1, retentionDays: 30, snapshots: [] }));
     }
     return;
   }
