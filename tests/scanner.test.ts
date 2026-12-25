@@ -10,6 +10,7 @@ import {
   detectSpaShell,
   extractHtmlTitle,
 } from '../src/httpChecker.ts';
+import { onRequestPost } from '../functions/api/refresh.ts';
 import { appendHistorySnapshot } from '../src/history.ts';
 import { formatMarkdownReport } from '../src/reporter.ts';
 import type { BrowserCheckResult, HttpCheckResult, ScanReport } from '../src/types.ts';
@@ -242,5 +243,30 @@ describe('appendHistorySnapshot', () => {
     const next = appendHistorySnapshot(history, report, 30);
     assert.equal(next.snapshots.length, 1);
     assert.equal(next.snapshots[0].tools['fresh-tool'].ms, 210);
+  });
+});
+
+describe('Cloudflare Pages /api/refresh function', () => {
+  it('returns 503 when REFRESH_PASSWORD is not configured', async () => {
+    const req = new Request('https://example.pages.dev/api/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'test' }),
+    });
+    const res = await onRequestPost({ request: req, env: {} });
+    assert.equal(res.status, 503);
+  });
+
+  it('returns 401 on wrong password', async () => {
+    const req = new Request('https://example.pages.dev/api/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'wrong' }),
+    });
+    const res = await onRequestPost({
+      request: req,
+      env: { REFRESH_PASSWORD: 'secret-pw', GITHUB_TRIGGER_TOKEN: 'tok' },
+    });
+    assert.equal(res.status, 401);
   });
 });

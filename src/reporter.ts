@@ -173,6 +173,13 @@ export function formatHtmlReport(report: ScanReport): string {
     .btn-solid { border: 1px solid var(--ed-navy); background: var(--ed-navy); color: #ffffff; }
     .btn-solid:hover:not(:disabled) { border-color: var(--ed-navy-2); background: var(--ed-navy-2); color: #ffffff; }
     .btn-solid:disabled { opacity: 0.6; cursor: wait; }
+    .btn-ghost { border: 1px solid var(--ed-navy); background: transparent; color: var(--ed-navy); }
+    .btn-ghost:hover { background: var(--ed-navy); color: #ffffff; }
+    .auth-bar { display: none; border-bottom: 1px solid var(--ed-ink); background: var(--ed-paper-2); padding: 12px 0; }
+    .auth-bar.visible { display: block; }
+    .auth-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .auth-input { height: 36px; border: 1px solid var(--ed-ink); background: #ffffff; padding: 0 12px; font-family: var(--font-sans-ed); font-size: 13px; color: var(--ed-ink); min-width: 220px; }
+    .auth-input:focus { border-color: var(--ed-navy); outline: 2px solid var(--ed-navy); outline-offset: -2px; }
     @media (min-width: 640px) { .btn { width: auto; height: 36px; font-size: 12px; } }
 
     main { flex: 1 0 auto; background: var(--ed-paper); }
@@ -376,6 +383,17 @@ export function formatHtmlReport(report: ScanReport): string {
       <button id="rescan-btn" class="btn btn-solid" type="button" style="display:none;">Run Fresh Scan</button>
     </div>
   </nav>
+
+  <div id="refresh-auth-bar" class="auth-bar">
+    <div class="container">
+      <form id="refresh-auth-form" class="auth-form">
+        <span class="eyebrow eyebrow-navy">Authorized Refresh</span>
+        <input id="refresh-password" class="auth-input" type="password" placeholder="Enter refresh password" autocomplete="current-password" required />
+        <button id="refresh-submit" class="btn btn-solid" type="submit">Trigger Scan</button>
+        <button id="refresh-cancel" class="btn btn-ghost" type="button">Cancel</button>
+      </form>
+    </div>
+  </div>
 
   <main>
     <div class="container">
@@ -871,18 +889,27 @@ document.getElementById('view-grid').onclick = () => {
   renderResults();
 };
 
-// Enable live re-scan button only when served from localhost
-if (
-  location.protocol.startsWith('http') &&
-  (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
-) {
+// Enable live re-scan button on localhost (instant) and Cloudflare Pages (password-protected)
+if (location.protocol.startsWith('http')) {
+  const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
   const btn = document.getElementById('rescan-btn');
+  const notice = document.getElementById('scan-notice');
+  const noticeText = document.getElementById('scan-notice-text');
+  const authBar = document.getElementById('refresh-auth-bar');
+  const authForm = document.getElementById('refresh-auth-form');
+  const authInput = document.getElementById('refresh-password');
+  const authSubmit = document.getElementById('refresh-submit');
+  const authCancel = document.getElementById('refresh-cancel');
+
   btn.style.display = 'inline-flex';
   btn.onclick = async () => {
+    if (!isLocal) {
+      authBar.classList.toggle('visible');
+      if (authBar.classList.contains('visible')) authInput.focus();
+      return;
+    }
     btn.disabled = true;
     btn.textContent = 'Scanning...';
-    const notice = document.getElementById('scan-notice');
-    const noticeText = document.getElementById('scan-notice-text');
     notice.classList.add('visible');
     noticeText.textContent = 'Starting scan against https://civictech.ph/api/directory...';
     try {
@@ -908,6 +935,38 @@ if (
       noticeText.textContent = 'Scan error: ' + (err.message || err);
       btn.disabled = false;
       btn.textContent = 'Run Fresh Scan';
+    }
+  };
+
+  authCancel.onclick = () => {
+    authBar.classList.remove('visible');
+    authInput.value = '';
+  };
+
+  authForm.onsubmit = async (e) => {
+    e.preventDefault();
+    const password = authInput.value;
+    if (!password) return;
+    authSubmit.disabled = true;
+    authSubmit.textContent = 'Triggering...';
+    notice.classList.add('visible');
+    noticeText.textContent = 'Verifying password and dispatching scan workflow...';
+    try {
+      const res = await fetch('/api/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Refresh failed');
+      authBar.classList.remove('visible');
+      authInput.value = '';
+      noticeText.textContent = data.message || 'Scan workflow triggered! Dashboard will update in ~2–3 minutes.';
+    } catch (err) {
+      noticeText.textContent = 'Refresh error: ' + (err.message || err);
+    } finally {
+      authSubmit.disabled = false;
+      authSubmit.textContent = 'Trigger Scan';
     }
   };
 }

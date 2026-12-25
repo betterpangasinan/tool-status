@@ -35,7 +35,12 @@ This project deploys as a **pure static site** on Cloudflare Pages (unlimited st
    - Optional **Variables**:
      - `CLOUDFLARE_PAGES_PROJECT` (defaults to `tool-status`)
      - `CLOUDFLARE_PAGES_URL` (defaults to `https://tool-status.pages.dev`)
-2. Manual local deploy:
+2. **Password-protected manual Refresh button (Cloudflare Pages):**
+   - In Cloudflare Pages → **Settings → Environment variables** (Production & Preview), add:
+     - `REFRESH_PASSWORD` (encrypted/secret — the password required when clicking **Run Fresh Scan** in the deployed UI)
+     - `GITHUB_TRIGGER_TOKEN` (encrypted/secret — GitHub PAT with `actions:write` / `workflow` scope on your repo)
+     - `GITHUB_REPO` (optional, defaults to `betterpangasinan/tool-status`)
+3. Manual local deploy:
    ```bash
    npm run build:pages
    npx wrangler pages deploy dist-pages --project-name=tool-status
